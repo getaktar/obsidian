@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.2.5
+
 ### Added
 
 - **Custom uploaders through the Aktar app:** a destination of the apps' new "Custom Uploader" kind (a ShareX-style HTTP uploader) works for pasting, dropping and moving files, and the link its server gives back goes into the note. Settings show it as "Custom Uploader". What needs the file's name in a bucket says so instead of failing: the bucket view, publishing, vault backups and deleting.
