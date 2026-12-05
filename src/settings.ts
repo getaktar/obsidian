@@ -1,6 +1,7 @@
 import { DEFAULT_KEY_TEMPLATE } from './core/objectKey.ts';
 import type { BackupInterval } from './core/backupPlan.ts';
 import { PROVIDER_PRESETS, type DestinationConfig } from './core/types.ts';
+import { normalizeUploadedLinks, type UploadedLink } from './core/uploadedLinks.ts';
 import { IMAGE_MAX_EDGES, IMAGE_QUALITIES, type ImageFormat } from './upload/imageProcessing.ts';
 
 export type UploadTrigger = 'images' | 'all' | 'off';
@@ -38,6 +39,8 @@ export interface AktarSettings {
   backupKeep: number;
   /** The settings folder (.obsidian) goes into backups too. Other plugins may keep keys in it. */
   backupIncludeConfig: boolean;
+  /** Links custom uploaders gave back for this plugin's uploads, newest last, to recognize them in notes. */
+  uploadedLinks: UploadedLink[];
   /** The user saw the first-run guide. */
   welcomed: boolean;
 }
@@ -61,6 +64,7 @@ export const DEFAULT_SETTINGS: AktarSettings = {
   backupInterval: null,
   backupKeep: 7,
   backupIncludeConfig: false,
+  uploadedLinks: [],
   welcomed: false,
 };
 
@@ -96,6 +100,7 @@ export function normalizeSettings(raw: unknown): AktarSettings {
     backupInterval: data.backupInterval === 'daily' || data.backupInterval === 'weekly' ? data.backupInterval : null,
     backupKeep: typeof data.backupKeep === 'number' && data.backupKeep >= 1 ? Math.min(Math.round(data.backupKeep), 100) : 7,
     backupIncludeConfig: data.backupIncludeConfig === true,
+    uploadedLinks: normalizeUploadedLinks(data.uploadedLinks),
   };
   if (!destinations.some((d) => d.id === settings.defaultDestinationId)) {
     settings.defaultDestinationId = destinations[0]?.id ?? null;

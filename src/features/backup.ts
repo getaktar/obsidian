@@ -3,7 +3,7 @@ import { normalizePath, Notice, Platform } from 'obsidian';
 
 import { backupDue, backupFolder, backupKey, excludedFromBackup, expiredBackups, storesWithoutCompression } from '../core/backupPlan.ts';
 import { t } from '../core/i18n.ts';
-import { errorMessage } from '../core/types.ts';
+import { capabilitiesOf, errorMessage } from '../core/types.ts';
 import type AktarPlugin from '../main.ts';
 import { formatBytes } from '../ui/format.ts';
 
@@ -94,6 +94,7 @@ export class VaultBackup {
     if (this.running) throw new Error(t('A backup is already running.'));
     const destination = this.plugin.defaultDestination;
     if (!destination) throw new Error(t('Add a destination first.'));
+    if (!capabilitiesOf(destination).keys) throw new Error(t('“{0}” is a custom uploader, so backups can’t be kept there. Make another destination the default.', destination.name));
     this.running = true;
     try {
       const storage = this.plugin.storage(destination);
@@ -121,6 +122,8 @@ export class VaultBackup {
   async latestLink(): Promise<string | null> {
     const destination = this.plugin.defaultDestination;
     if (!destination) return null;
+    if (!capabilitiesOf(destination).keys) throw new Error(t('“{0}” is a custom uploader, so backups can’t be kept there. Make another destination the default.', destination.name));
+    if (!capabilitiesOf(destination).temporaryLinks) throw new Error(t('Only an S3 destination can make a link that stops working, and “{0}” isn’t one.', destination.name));
     const storage = this.plugin.storage(destination);
     const keys = (await storage.listAll(backupFolder(this.plugin.app.vault.getName()))).map((o) => o.key).sort();
     const latest = keys[keys.length - 1];

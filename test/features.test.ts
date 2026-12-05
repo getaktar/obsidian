@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { createServer, request as httpRequest, type IncomingMessage } from 'node:http';
 import { after, before, test } from 'node:test';
 
-import { AppClient, AppError, helloProof } from '../src/bridge/appClient.ts';
+import { AppClient, AppError, appDestinationKind, helloProof } from '../src/bridge/appClient.ts';
+import { capabilitiesOf, destinationTypeName, type DestinationConfig } from '../src/core/types.ts';
+import type { Storage } from '../src/storage.ts';
+import { uploadFile } from '../src/upload/uploader.ts';
 import { backupDue, backupKey, expiredBackups, excludedFromBackup, isBackupKey, storesWithoutCompression } from '../src/core/backupPlan.ts';
 import { pageHTML } from '../src/features/publishTemplate.ts';
 import { outputType, renamed, targetSize, wantsProcessing } from '../src/upload/imageProcessing.ts';
@@ -122,7 +125,33 @@ before(async () => {
     }
     if (url.pathname === '/v1/status') return res.end(JSON.stringify({ app: 'Aktar', version: '0.18.0', apiVersion: 1, defaultDestinationId: 'D1' }));
     if (url.pathname === '/v1/destinations') {
-      return res.end(JSON.stringify({ destinations: [{ id: 'D1', name: 'Files', provider: 'cloudflareR2', providerName: 'Cloudflare R2', bucket: 'b', publicBaseURL: 'https://f.example.com', isDefault: true }] }));
+      return res.end(
+        JSON.stringify({
+          destinations: [
+            { id: 'D1', name: 'Files', provider: 'cloudflareR2', providerName: 'Cloudflare R2', bucket: 'b', publicBaseURL: 'https://f.example.com', isDefault: true },
+            { id: 'D2', name: 'Uploader', kind: 'http', provider: 'customHTTP', providerName: 'Custom Uploader', bucket: '', publicBaseURL: '', isDefault: false },
+          ],
+        }),
+      );
+    }
+    if (url.pathname === '/v1/uploads' && req.method === 'POST' && url.searchParams.get('destinationId') === 'D2') {
+      const data = await body(req);
+      // A custom uploader's server names the file; a prefix is turned down, as the app does.
+      if (url.searchParams.has('prefix')) {
+        res.statusCode = 409;
+        return res.end(JSON.stringify({ error: 'This destination doesn’t take a folder.' }));
+      }
+      res.statusCode = 201;
+      return res.end(JSON.stringify({ upload: { id: 'U2', filename: url.searchParams.get('filename'), objectKey: 'x7Kq.png', url: 'https://up.example.com/x7Kq.png', destinationId: 'D2', size: data.length, deletable: false } }));
+    }
+    if (url.pathname.startsWith('/v1/uploads/') && req.method === 'DELETE') {
+      const id = decodeURIComponent(url.pathname.slice('/v1/uploads/'.length));
+      if (id === 'U2') {
+        res.statusCode = 409;
+        return res.end(JSON.stringify({ error: 'This upload has no deletion link, so it can’t be deleted from Aktar.' }));
+      }
+      res.statusCode = id === 'U1' ? 204 : 404;
+      return res.end();
     }
     if (url.pathname === '/v1/uploads' && req.method === 'POST') {
       const data = await body(req);
@@ -161,6 +190,68 @@ test('the bridge talks to the app once it has proved itself', async () => {
   assert.equal(upload.size, 3);
   const root = await client.upload('D1', '', 'b.png', new Uint8Array([1]).buffer);
   assert.equal(root.objectKey, 'b.png');
+});
+
+test('a custom uploader gets no folder, and its link comes from the server', async () => {
+  const client = new AppClient({ token: TOKEN, port }, nodeHttp);
+  const uploader = (await client.destinations()).find((d) => d.id === 'D2');
+  assert.equal(uploader && appDestinationKind(uploader), 'http');
+  await assert.rejects(client.upload('D2', 'obsidian/V/', 'a.png', new Uint8Array([1]).buffer), (error: unknown) => error instanceof AppError && error.status === 409);
+  const upload = await client.upload('D2', null, 'a.png', new Uint8Array([1, 2]).buffer);
+  assert.equal(upload.url, 'https://up.example.com/x7Kq.png');
+  assert.equal(upload.deletable, false);
+  await client.deleteUpload('U1');
+  await assert.rejects(client.deleteUpload('U2'), (error: unknown) => error instanceof AppError && error.status === 409 && /no deletion link/.test(error.message));
+});
+
+test('an app destination’s kind and what it can do', () => {
+  assert.equal(appDestinationKind({}), 's3', 'older apps leave the kind out');
+  assert.equal(appDestinationKind({ kind: 'sftp' }), 'sftp');
+  assert.equal(appDestinationKind({ kind: 'something new' }), 'http');
+  assert.deepEqual(capabilitiesOf({}), { keys: true, temporaryLinks: true });
+  assert.deepEqual(capabilitiesOf({ kind: 'webdav' }), { keys: true, temporaryLinks: false });
+  assert.deepEqual(capabilitiesOf({ kind: 'http' }), { keys: false, temporaryLinks: false });
+  assert.equal(destinationTypeName({ kind: 'http', preset: 'customS3' }), 'Custom Uploader');
+  assert.equal(destinationTypeName({ preset: 'cloudflareR2' }), 'Cloudflare R2');
+});
+
+test('uploading to a custom uploader looks nothing up and writes the server’s link', async () => {
+  const calls: string[] = [];
+  const links = new Map<string, string>();
+  const storage = {
+    kind: 'app',
+    publicURL: (key: string) => links.get(key) ?? `https://wrong.example.com/${key}`,
+    upload: async (key: string) => {
+      calls.push(`upload ${key}`);
+      links.set('x7Kq.png', 'https://up.example.com/x7Kq.png');
+      return 'x7Kq.png';
+    },
+    objectInfo: async () => {
+      calls.push('objectInfo');
+      return null;
+    },
+    objectExists: async () => {
+      calls.push('objectExists');
+      return false;
+    },
+  } as unknown as Storage;
+  const destination = { id: 'D2', name: 'Uploader', preset: 'customS3', endpoint: '', region: 'auto', bucket: '', publicBaseURL: '', objectPathTemplate: '{filename}.{ext}', forcePathStyle: false, fromApp: true, kind: 'http' } satisfies DestinationConfig;
+  for (const stable of [false, true]) {
+    calls.length = 0;
+    const outcome = await uploadFile({
+      data: new Uint8Array([1, 2, 3]).buffer,
+      filename: 'a.txt',
+      destination,
+      client: storage,
+      template: 'obsidian/{vault}/{filename}.{ext}',
+      vault: { vault: 'V', note: 'N', noteFolder: '' },
+      removeLocation: false,
+      stable,
+    });
+    assert.deepEqual(calls, ['upload obsidian/V/a.txt']);
+    assert.equal(outcome.url, 'https://up.example.com/x7Kq.png');
+    assert.equal(outcome.reused, false);
+  }
 });
 
 test('an app that can’t prove it has the token never gets it', async () => {

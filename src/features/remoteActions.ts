@@ -2,7 +2,8 @@ import { Notice, type Menu } from 'obsidian';
 
 import { t } from '../core/i18n.ts';
 import { applyReplacements, findRemoteLinks } from '../core/links.ts';
-import { errorMessage, objectName } from '../core/types.ts';
+import { capabilitiesOf, errorMessage, objectName } from '../core/types.ts';
+import { canDeleteUploaded } from '../core/uploadedLinks.ts';
 import type AktarPlugin from '../main.ts';
 import { ConfirmModal } from '../ui/confirmModal.ts';
 import { bringBack } from './restore.ts';
@@ -41,7 +42,8 @@ export function addRemoteFileItems(plugin: AktarPlugin, menu: Menu, file: Remote
       .setIcon('link')
       .onClick(() => copy(file.url, t('Link copied.'))),
   );
-  for (const [seconds, label] of TEMPORARY_LINKS) {
+  const capabilities = capabilitiesOf(destination);
+  for (const [seconds, label] of capabilities.temporaryLinks ? TEMPORARY_LINKS : []) {
     menu.addItem((item) =>
       item
         .setSection('aktar')
@@ -77,6 +79,19 @@ export function addRemoteFileItems(plugin: AktarPlugin, menu: Menu, file: Remote
         }),
     );
   }
+  if (!capabilities.keys) {
+    // A custom uploader's file: deleted through the app, which keeps the server's deletion link.
+    if (!canDeleteUploaded(plugin.uploadedLink(file.destinationId, file.key), plugin.bridge.knows(destination.id))) return;
+    menu.addItem((item) =>
+      item
+        .setSection('aktar-danger')
+        .setTitle(t('Delete from {0}…', destination.name))
+        .setIcon('trash-2')
+        .setWarning(true)
+        .onClick(() => void confirmDelete(plugin, file)),
+    );
+    return;
+  }
   menu.addItem((item) =>
     item
       .setSection('aktar-danger')
@@ -103,14 +118,25 @@ export async function confirmDelete(plugin: AktarPlugin, file: RemoteFile, onDel
       : notes.length === 1
         ? t('{0} is linked from 1 note, and that link will stop working. This can’t be undone.', objectName(file.key))
         : t('{0} is linked from {1} notes, and those links will stop working. This can’t be undone.', objectName(file.key), notes.length);
+  const upload = capabilitiesOf(destination).keys ? null : plugin.uploadedLink(file.destinationId, file.key);
+  // A custom uploader's file can only be deleted through the upload it's remembered with.
+  if (!capabilitiesOf(destination).keys && !upload) return;
   new ConfirmModal(plugin.app, {
-    title: t('Delete from the bucket?'),
+    title: upload ? t('Delete from {0}?', destination.name) : t('Delete from the bucket?'),
     body,
     confirm: notes.length > 0 ? t('Delete and remove links') : t('Delete'),
     danger: true,
     onConfirm: async () => {
+      // Taken before a custom uploader's link is forgotten, so the links to it are still found.
+      const matchers = plugin.matchers();
       try {
-        await plugin.storage(destination).delete(file.key);
+        if (upload) {
+          const viaApp = plugin.bridge.storageFor(destination);
+          if (!viaApp) throw new Error(t('Aktar isn’t running, or its local API is off.'));
+          await viaApp.deleteUpload(upload.uploadId);
+        } else {
+          await plugin.storage(destination).delete(file.key);
+        }
         await plugin.renderer.forget(file.destinationId, file.key);
       } catch (error) {
         new Notice(errorMessage(error));
@@ -120,10 +146,11 @@ export async function confirmDelete(plugin: AktarPlugin, file: RemoteFile, onDel
         const note = plugin.app.vault.getFileByPath(path);
         if (!note) continue;
         await plugin.app.vault.process(note, (text) => {
-          const links = findRemoteLinks(text, plugin.matchers()).filter((l) => l.destinationId === file.destinationId && l.key === file.key);
+          const links = findRemoteLinks(text, matchers).filter((l) => l.destinationId === file.destinationId && l.key === file.key);
           return applyReplacements(text, links.map((l) => ({ start: l.start, end: l.end, text: '' })));
         });
       }
+      if (upload) await plugin.forgetUpload(upload);
       plugin.usage.invalidate();
       new Notice(t('Deleted {0}.', objectName(file.key)));
       onDeleted?.();

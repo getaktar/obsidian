@@ -8,6 +8,7 @@ import {
   findPlaceholder,
   findRemoteLinks,
   linkMatcher,
+  matchRemoteURL,
   placeholderMarkup,
   remoteMarkup,
   splitSize,
@@ -15,6 +16,17 @@ import {
 import { DEFAULT_KEY_TEMPLATE, generateObjectKey, templatePrefix } from '../src/core/objectKey.ts';
 import { shortCodeFromHash, SHORT_CODE_ALPHABET } from '../src/core/shortKeys.ts';
 import { openTransfer, TransferError } from '../src/core/transfer.ts';
+import { objectName } from '../src/core/types.ts';
+import {
+  canDeleteUploaded,
+  findUploadedLink,
+  forgetUploadedLink,
+  normalizeUploadedLinks,
+  rememberUploadedLink,
+  uploadedLink,
+  uploadedLinkKey,
+  uploadedLinkMatchers,
+} from '../src/core/uploadedLinks.ts';
 import { presignUrl } from '../src/s3/sigv4.ts';
 import { CODE, FULL, MINIMAL, NEWER_PAYLOAD, NEWER_VERSION } from './transferVectors.ts';
 
@@ -126,6 +138,56 @@ test('remote links: markdown and bare, matched by base URL', () => {
     ],
   );
   assert.equal(text.slice(links[1].start, links[1].end), 'https://files.example.com/x/doc.pdf');
+});
+
+test('a custom uploader’s links are recognized by their exact URL only', () => {
+  const link = uploadedLink({ id: 'U1', filename: 'cat face.png', url: 'https://up.example.com/x7Kq.png', size: 3 }, 'd2');
+  const key = uploadedLinkKey(link);
+  assert.equal(key, 'U1/cat face.png');
+  assert.equal(objectName(key), 'cat face.png', 'brought back under its own name');
+  const matchers = [...uploadedLinkMatchers([link], ['d1', 'd2']), linkMatcher('d1', 'https://files.example.com')!];
+  assert.equal(matchers.length, 2, 'no matcher for a destination without remembered links');
+  assert.deepEqual(matchRemoteURL(' <https://up.example.com/x7Kq.png> ', matchers), { destinationId: 'd2', key });
+  assert.equal(matchRemoteURL('https://up.example.com/x7Kq.png?w=1', matchers), null);
+  assert.equal(matchRemoteURL('https://up.example.com/X7KQ.png', matchers), null);
+  assert.equal(matchRemoteURL('https://up.example.com/other.png', matchers), null);
+  assert.equal(matchRemoteURL('https://files.example.com/a.png', matchers)?.destinationId, 'd1');
+
+  const text = '![|300](https://up.example.com/x7Kq.png) and https://up.example.com/x7Kq.png. not https://up.example.com/x7Kq.pngx';
+  assert.deepEqual(
+    findRemoteLinks(text, matchers).map((l) => [l.destinationId, l.key, l.style, l.size]),
+    [
+      ['d2', key, 'markdown', '300'],
+      ['d2', key, 'bare', null],
+    ],
+  );
+});
+
+test('remembered uploads: newest kept, found by key, forgotten, deleted only when they can be', () => {
+  const make = (n: number) => uploadedLink({ id: `U${n}`, filename: `f${n}.png`, url: `https://up.example.com/${n}.png` }, 'd2');
+  let links = [make(1), make(2)];
+  links = rememberUploadedLink(links, make(1));
+  assert.deepEqual(links.map((l) => l.uploadId), ['U2', 'U1'], 'the same URL again moves to the newest');
+  links = rememberUploadedLink(links, make(3), 2);
+  assert.deepEqual(links.map((l) => l.uploadId), ['U1', 'U3'], 'the oldest past the limit is dropped');
+  const found = findUploadedLink(links, 'd2', 'U3/f3.png');
+  assert.equal(found?.url, 'https://up.example.com/3.png');
+  assert.equal(findUploadedLink(links, 'd1', 'U3/f3.png'), null);
+  assert.deepEqual(forgetUploadedLink(links, found!).map((l) => l.uploadId), ['U1']);
+
+  assert.equal(canDeleteUploaded(found, true), true);
+  assert.equal(canDeleteUploaded(found, false), false, 'the app has to be there');
+  const undeletable = uploadedLink({ id: 'U4', filename: 'a.png', url: 'https://up.example.com/4.png', deletable: false }, 'd2');
+  assert.equal(canDeleteUploaded(undeletable, true), false, 'no deletion link');
+  assert.equal(canDeleteUploaded(null, true), false);
+
+  assert.equal(uploadedLink({ id: 'U5', url: 'https://up.example.com/a%20b.jpg' }, 'd2').name, 'a b.jpg', 'named from the URL without a filename');
+  assert.equal(uploadedLink({ id: 'U6', filename: 'x/y.png', url: 'https://up.example.com/z' }, 'd2').name, 'x-y.png');
+  assert.deepEqual(
+    normalizeUploadedLinks([make(1), { url: 'javascript:x', destinationId: 'd2', uploadId: 'U', name: 'a' }, { url: 'https://a.example.com/b' }, 'nope', undeletable]),
+    [make(1), undeletable],
+  );
+  assert.deepEqual(normalizeUploadedLinks(undefined), []);
 });
 
 test('remote markup keeps caption and size, links non-media', () => {

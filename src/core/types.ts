@@ -68,6 +68,41 @@ export interface DestinationConfig {
   private?: boolean;
   /** Came from the Aktar app on a desktop; used through it there. */
   fromApp?: boolean;
+  /** What the app's destination is when it isn't S3 (missing means S3). Only from the app. */
+  kind?: DestinationKind;
+}
+
+/** The kinds of destination the Aktar apps have. The plugin itself only talks to S3. */
+export type DestinationKind = 's3' | 'webdav' | 'sftp' | 'http';
+
+export interface DestinationCapabilities {
+  /**
+   * Files can be addressed by their key: listed, checked, deleted, reused.
+   * Not for a custom uploader, where the server names the file and only
+   * gives back a link.
+   */
+  keys: boolean;
+  /** Links that work for a while, even for a private bucket: S3 only. */
+  temporaryLinks: boolean;
+}
+
+export function capabilitiesOf(destination: Pick<DestinationConfig, 'kind'>): DestinationCapabilities {
+  const kind = destination.kind ?? 's3';
+  return { keys: kind !== 'http', temporaryLinks: kind === 's3' };
+}
+
+/** The destination's kind for people: "Custom Uploader", "WebDAV", or its S3 provider. */
+export function destinationTypeName(destination: Pick<DestinationConfig, 'kind' | 'preset'>): string {
+  switch (destination.kind) {
+    case 'http':
+      return t('Custom Uploader');
+    case 'webdav':
+      return 'WebDAV';
+    case 'sftp':
+      return 'SFTP';
+    default:
+      return presetDisplayName(destination.preset);
+  }
 }
 
 export interface StorageCredentials {

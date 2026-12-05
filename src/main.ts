@@ -4,6 +4,7 @@ import { plural, setLanguage, t } from './core/i18n.ts';
 import { findPlaceholder, linkMatcher, type LinkMatcher } from './core/links.ts';
 import type { VaultContext } from './core/objectKey.ts';
 import { StorageError, type DestinationConfig, type StorageCredentials } from './core/types.ts';
+import { findUploadedLink, forgetUploadedLink, rememberUploadedLink, uploadedLinkMatchers, type UploadedLink } from './core/uploadedLinks.ts';
 import { registerEditorMenus } from './editor/menu.ts';
 import { registerPasteAndDrop, uploadIntoEditor } from './editor/paste.ts';
 import { RemoteMediaRenderer } from './editor/render.ts';
@@ -182,9 +183,29 @@ export default class AktarPlugin extends Plugin {
     return this.credentials.has(destination.id) || this.bridge.knows(destination.id) || Boolean(destination.fromApp && this.bridge.configured);
   }
 
-  /** How links to every destination are recognized in notes. */
+  /** How links to every destination are recognized in notes: a custom uploader's exact links first, then base URLs. */
   matchers(): LinkMatcher[] {
-    return this.settings.destinations.map((d) => linkMatcher(d.id, d.publicBaseURL)).filter((m): m is LinkMatcher => m !== null);
+    const destinations = this.settings.destinations;
+    return [
+      ...uploadedLinkMatchers(this.settings.uploadedLinks, destinations.map((d) => d.id)),
+      ...destinations.map((d) => linkMatcher(d.id, d.publicBaseURL)).filter((m): m is LinkMatcher => m !== null),
+    ];
+  }
+
+  /** A link a custom uploader gave back, remembered so it's recognized in notes. */
+  async rememberUpload(link: UploadedLink): Promise<void> {
+    if (!/^https?:\/\//i.test(link.url)) return;
+    this.settings.uploadedLinks = rememberUploadedLink(this.settings.uploadedLinks, link);
+    await this.saveSettings();
+  }
+
+  uploadedLink(destinationId: string, key: string): UploadedLink | null {
+    return findUploadedLink(this.settings.uploadedLinks, destinationId, key);
+  }
+
+  async forgetUpload(link: UploadedLink): Promise<void> {
+    this.settings.uploadedLinks = forgetUploadedLink(this.settings.uploadedLinks, link);
+    await this.saveSettings();
   }
 
   async saveDestination(destination: DestinationConfig, credentials: StorageCredentials | null): Promise<void> {

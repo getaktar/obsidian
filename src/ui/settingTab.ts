@@ -12,7 +12,7 @@ import {
 
 import { t } from '../core/i18n.ts';
 import { DEFAULT_KEY_TEMPLATE, generateObjectKey } from '../core/objectKey.ts';
-import { presetDisplayName } from '../core/types.ts';
+import { destinationTypeName } from '../core/types.ts';
 import { undoLastMove } from '../features/restore.ts';
 import { MoveModal } from '../features/moveModal.ts';
 import type AktarPlugin from '../main.ts';
@@ -137,7 +137,7 @@ export class AktarSettingTab extends PluginSettingTab {
     const settings = this.plugin.settings;
     const items: Row[] = settings.destinations.map((destination) => ({
       name: destination.name,
-      desc: `${presetDisplayName(destination.preset)} · ${destination.bucket}`,
+      desc: [destinationTypeName(destination), destination.bucket].filter(Boolean).join(' · '),
       aliases: [destination.bucket],
       render: (row) => {
         const viaApp = this.plugin.bridge.knows(destination.id);

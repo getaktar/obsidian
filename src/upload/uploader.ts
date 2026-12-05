@@ -2,7 +2,7 @@ import { isImageFilename, isValidUTF8, MAX_CHARSET_CHECK_BYTES, resolveContentTy
 import { stripLocation } from '../core/exif.ts';
 import { generateObjectKey, type VaultContext } from '../core/objectKey.ts';
 import { makeShortCode, usesConditionalWrites, usesShortCode, writeShortKey } from '../core/shortKeys.ts';
-import type { DestinationConfig } from '../core/types.ts';
+import { capabilitiesOf, type DestinationConfig } from '../core/types.ts';
 import type { Storage } from '../storage.ts';
 
 /** Turns a photo into what's uploaded (smaller, another format), or null to keep it. */
@@ -100,7 +100,8 @@ export async function uploadFile(request: UploadRequest): Promise<UploadOutcome>
     : generateObjectKey(template, filename, { ...options, sha256: template.includes('{sha256}') ? originalHash : undefined });
   const done = (key: string, reused: boolean): UploadOutcome => ({ key, url: client.publicURL(key), filename, byteSize: data.byteLength, reused, locationRemoved });
 
-  if (request.stable) {
+  // A custom uploader's server names the file, so there's nothing to look up or reuse: it's sent.
+  if (request.stable && capabilitiesOf(destination).keys) {
     const existing = await client.objectInfo(firstKey);
     // A key made from the file's contents is the same file; a {filename} key may be another one.
     const contentAddressed = /\{(short|sha256)\}/.test(template);

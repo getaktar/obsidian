@@ -3,7 +3,7 @@ import { Component, MarkdownRenderer, Modal, Notice, Setting, TFile, type App } 
 import { t } from '../core/i18n.ts';
 import { applyReplacements, findLocalReferences, isEmbeddable, matchRemoteURL, remoteMarkup } from '../core/links.ts';
 import { makeShortCode } from '../core/shortKeys.ts';
-import { errorMessage, type DestinationConfig } from '../core/types.ts';
+import { capabilitiesOf, errorMessage, type DestinationConfig } from '../core/types.ts';
 import type AktarPlugin from '../main.ts';
 import type { Storage } from '../storage.ts';
 import { setDestructive } from '../ui/confirmModal.ts';
@@ -107,7 +107,8 @@ async function clean(plugin: AktarPlugin, root: HTMLElement, signed: boolean): P
     const src = el.getAttribute('src') ?? '';
     const hit = matchRemoteURL(src, plugin.matchers());
     const destination = hit ? plugin.destination(hit.destinationId) : null;
-    if (!hit || !destination) continue;
+    // Only S3 signs links; elsewhere the plain link is kept.
+    if (!hit || !destination || !capabilitiesOf(destination).temporaryLinks) continue;
     try {
       el.setAttribute('src', await plugin.storage(destination).temporaryLink(hit.key, TEMPORARY_SECONDS));
     } catch {
@@ -119,6 +120,8 @@ async function clean(plugin: AktarPlugin, root: HTMLElement, signed: boolean): P
 export async function publishNote(plugin: AktarPlugin, note: TFile, mode: 'permanent' | 'temporary'): Promise<string> {
   const destination = plugin.defaultDestination;
   if (!destination) throw new Error(t('Add a destination first.'));
+  if (!capabilitiesOf(destination).keys) throw new Error(t('“{0}” is a custom uploader, so notes can’t be published to it.', destination.name));
+  if (!capabilitiesOf(destination).temporaryLinks) throw new Error(t('Publishing needs an S3 destination, and “{0}” isn’t one.', destination.name));
   const storage = publishingStorage(plugin, destination);
   if (!storage) throw new Error(t('Publishing needs this device’s keys for “{0}”. Add them in Settings > Aktar.', destination.name));
   const signed = mode === 'temporary' || Boolean(destination.private);

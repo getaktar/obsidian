@@ -341,4 +341,15 @@ export const TR: Record<string, string> = {
   "Copy download link": "İndirme linkini kopyala",
   "There’s no backup yet.": "Henüz yedek yok.",
   "A link to the newest backup is copied. It works for an hour.": "En yeni yedeğin linki kopyalandı. Bir saat çalışır.",
+
+  // Custom uploaders (through the Aktar app)
+  'Custom Uploader': 'Özel Yükleyici',
+  "“{0}” is a custom uploader, so its files can’t be listed here.": "“{0}” bir özel yükleyici, bu yüzden dosyaları burada listelenemez.",
+  "“{0}” is a custom uploader, so notes can’t be published to it.": "“{0}” bir özel yükleyici, bu yüzden notlar ona yayınlanamaz.",
+  "Publishing needs an S3 destination, and “{0}” isn’t one.": "Yayınlamak için bir S3 hedefi gerekir, “{0}” S3 değil.",
+  "“{0}” is a custom uploader, so backups can’t be kept there. Make another destination the default.": "“{0}” bir özel yükleyici, bu yüzden yedekler orada tutulamaz. Başka bir hedefi varsayılan yap.",
+  "Only an S3 destination can make a link that stops working, and “{0}” isn’t one.": "Süresi dolan bir linki yalnızca S3 hedefi oluşturabilir, “{0}” S3 değil.",
+  'Delete from {0}…': '{0} hedefinden sil…',
+  'Delete from {0}?': '{0} hedefinden silinsin mi?',
+  'It’s no longer at its link.': 'Artık linkinde yok.',
 };

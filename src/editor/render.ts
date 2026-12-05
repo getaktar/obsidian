@@ -2,6 +2,7 @@ import { requestUrl } from 'obsidian';
 
 import { isImageFilename, mimeTypeForExtension, pathExtension } from '../core/contentType.ts';
 import { matchRemoteURL, type LinkMatcher } from '../core/links.ts';
+import { capabilitiesOf } from '../core/types.ts';
 import type AktarPlugin from '../main.ts';
 import { MediaCache } from './cache.ts';
 
@@ -91,7 +92,7 @@ export class RemoteMediaRenderer {
     const pending = this.signing.get(id);
     if (pending) return pending;
     const destination = this.plugin.destination(destinationId);
-    if (!destination) return Promise.resolve(null);
+    if (!destination || !capabilitiesOf(destination).temporaryLinks) return Promise.resolve(null);
     const work = (async () => {
       try {
         const url = await this.plugin.storage(destination).temporaryLink(key, SIGNED_FOR_SECONDS);

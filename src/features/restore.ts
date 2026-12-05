@@ -1,8 +1,8 @@
-import { Notice, TFile } from 'obsidian';
+import { Notice, requestUrl, TFile } from 'obsidian';
 
 import { plural, t } from '../core/i18n.ts';
 import { applyReplacements, findRemoteLinks, type RemoteLink } from '../core/links.ts';
-import { errorMessage, objectName } from '../core/types.ts';
+import { capabilitiesOf, errorMessage, objectName, StorageError } from '../core/types.ts';
 import type AktarPlugin from '../main.ts';
 import { ensureParentFolder, type MoveRecord } from './move.ts';
 
@@ -17,6 +17,17 @@ export interface RestoreResult {
   files: number;
   links: number;
   failed: { key: string; error: string }[];
+}
+
+/**
+ * A custom uploader's file, from its public link: there's no key to ask the
+ * app for, and the link works on any device. Null when it's gone.
+ */
+async function downloadLink(url: string): Promise<ArrayBuffer | null> {
+  const response = await requestUrl({ url, method: 'GET', throw: false });
+  if (response.status === 404 || response.status === 410) return null;
+  if (response.status < 200 || response.status >= 300) throw new StorageError({ kind: 'unknown', message: `HTTP ${response.status}` });
+  return response.arrayBuffer;
 }
 
 export async function bringBack(
@@ -37,8 +48,9 @@ export async function bringBack(
     try {
       const destination = plugin.destination(link.destinationId);
       if (!destination) throw new Error(t('The destination for this file was removed.'));
-      const data = await plugin.storage(destination).download(link.key);
-      if (!data) throw new Error(t('It’s no longer in the bucket.'));
+      const keyed = capabilitiesOf(destination).keys;
+      const data = keyed ? await plugin.storage(destination).download(link.key) : await downloadLink(link.url);
+      if (!data) throw new Error(keyed ? t('It’s no longer in the bucket.') : t('It’s no longer at its link.'));
       const preferred = options.preferredPaths?.get(id);
       const path = preferred && !vault.getAbstractFileByPath(preferred)
         ? preferred

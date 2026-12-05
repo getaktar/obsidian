@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Custom uploaders through the Aktar app:** a destination of the apps' new "Custom Uploader" kind (a ShareX-style HTTP uploader) works for pasting, dropping and moving files, and the link its server gives back goes into the note. Settings show it as "Custom Uploader". What needs the file's name in a bucket says so instead of failing: the bucket view, publishing, vault backups and deleting.
+- **Custom uploader links are recognized:** the plugin remembers the links a custom uploader gave back for its own uploads (the newest 2000, in the plugin's data), so those links can be brought back into the vault (downloaded from the link) and, while the Aktar app is running, deleted from the context menu through the app when the server gave a deletion link. The library's "In notes" counts them too.
+
+### Fixed
+
+- WebDAV and SFTP destinations through the app no longer ask for temporary links, which only S3 can make: a private one's media show their plain link, and bringing a file into the vault downloads it from its link. Settings name them "WebDAV" or "SFTP" instead of "Other S3-compatible".
+
 ## 0.2.4
 
 ### Fixed

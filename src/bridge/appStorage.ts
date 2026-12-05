@@ -1,7 +1,8 @@
 import { requestUrl } from 'obsidian';
 
 import { resolvePublicURL } from '../core/publicUrl.ts';
-import { StorageError, type BucketListing, type BucketObject, type ConnectionResult, type DestinationConfig } from '../core/types.ts';
+import { uploadedLink, uploadedLinkKey, type UploadedLink } from '../core/uploadedLinks.ts';
+import { capabilitiesOf, StorageError, type BucketListing, type BucketObject, type ConnectionResult, type DestinationConfig } from '../core/types.ts';
 import type { Storage, UploadOptions } from '../storage.ts';
 import { AppError, type AppClient } from './appClient.ts';
 
@@ -29,38 +30,65 @@ function folderOf(key: string): { folder: string; name: string } {
  * A destination through the Aktar app: the app holds the keys, applies the
  * destination's own settings (image processing, hooks), and lists the
  * uploads in its history. The app never replaces a file, so `upload` may
- * come back with "name 2" instead of the key asked for.
+ * come back with "name 2" instead of the key asked for. A custom uploader
+ * (kind `http`) only takes uploads: its server names the file and gives
+ * back the link, which `publicURL` then returns for that key. That key is
+ * the upload's ID and name (see `uploadedLinkKey`), and the link is handed
+ * to `onUploaded` to be remembered.
  */
 export class AppStorage implements Storage {
   readonly kind = 'app';
   private readonly destination: DestinationConfig;
   private readonly client: AppClient;
+  /** Links a custom uploader's server gave back, by the key the upload came back with. */
+  private readonly links = new Map<string, string>();
+  private readonly onUploaded: ((link: UploadedLink) => Promise<void>) | undefined;
 
-  constructor(destination: DestinationConfig, client: AppClient) {
+  constructor(destination: DestinationConfig, client: AppClient, onUploaded?: (link: UploadedLink) => Promise<void>) {
     this.destination = destination;
     this.client = client;
+    this.onUploaded = onUploaded;
+  }
+
+  private get isUploader(): boolean {
+    return !capabilitiesOf(this.destination).keys;
   }
 
   publicURL(key: string): string {
-    return resolvePublicURL(this.destination.publicBaseURL, key);
+    return this.links.get(key) ?? resolvePublicURL(this.destination.publicBaseURL, key);
   }
 
   async testConnection(): Promise<ConnectionResult> {
-    await call(() => this.client.listObjects(this.destination.id, ''));
+    // A custom uploader can't be listed; the app knowing it is all there is to check without uploading.
+    if (!this.isUploader) await call(() => this.client.listObjects(this.destination.id, ''));
     return { bucketReachable: true, writable: true, publicLink: null };
   }
 
   async upload(key: string, data: ArrayBuffer, options: UploadOptions): Promise<string> {
     const { folder, name } = folderOf(key);
     options.onProgress?.(0);
-    const upload = await call(() => this.client.upload(this.destination.id, folder, name, data));
+    const upload = await call(() => this.client.upload(this.destination.id, this.isUploader ? null : folder, name, data));
     options.onProgress?.(1);
-    return upload.objectKey;
+    if (!this.isUploader) return upload.objectKey;
+    const link = uploadedLink(upload, this.destination.id);
+    const linkKey = uploadedLinkKey(link);
+    this.links.set(linkKey, upload.url);
+    try {
+      await this.onUploaded?.(link);
+    } catch {
+      // Only recognizing the link later is lost; the upload itself worked.
+    }
+    return linkKey;
   }
 
-  /** Through a link the app signs, so it works for private buckets too. */
+  /** Deletes a custom uploader's file through the app, which keeps its deletion link. */
+  deleteUpload(uploadId: string): Promise<void> {
+    return call(() => this.client.deleteUpload(uploadId));
+  }
+
+  /** Through a link the app signs, so it works for private buckets too; WebDAV and SFTP through the public link. */
   async download(key: string): Promise<ArrayBuffer | null> {
-    const url = await this.temporaryLink(key, 300);
+    const url = capabilitiesOf(this.destination).temporaryLinks ? await this.temporaryLink(key, 300) : this.publicURL(key);
     const response = await requestUrl({ url, method: 'GET', throw: false });
     if (response.status === 404) return null;
     if (response.status < 200 || response.status >= 300) throw new StorageError({ kind: 'unknown', message: `HTTP ${response.status}` });

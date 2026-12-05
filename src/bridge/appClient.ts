@@ -2,6 +2,8 @@ import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 
+import type { DestinationKind } from '../core/types.ts';
+
 /**
  * The Aktar app's local API on this computer (Mac 0.18.0 / Windows 0.11.0
  * and later), the same one the CLI and the Raycast extension use. Aktar
@@ -31,11 +33,19 @@ export interface AppStatus {
 export interface AppDestination {
   id: string;
   name: string;
+  /** "s3", "webdav", "sftp" or "http" (a custom uploader); older apps leave it out, which means S3. */
+  kind?: string;
   provider: string;
   providerName: string;
   bucket: string;
   publicBaseURL: string;
   isDefault: boolean;
+}
+
+/** The destination's kind; an unknown one is taken as the most limited, a custom uploader. */
+export function appDestinationKind(destination: Pick<AppDestination, 'kind'>): DestinationKind {
+  const kind = destination.kind ?? 's3';
+  return kind === 's3' || kind === 'webdav' || kind === 'sftp' ? kind : 'http';
 }
 
 export interface AppUpload {
@@ -45,6 +55,8 @@ export interface AppUpload {
   url: string;
   destinationId: string;
   size: number;
+  /** Can be deleted through the app; missing (older apps) means yes. */
+  deletable?: boolean;
 }
 
 export interface AppListing {
@@ -156,10 +168,14 @@ export class AppClient {
     return (await this.request<{ destinations: AppDestination[] }>('GET', 'destinations')).destinations ?? [];
   }
 
-  /** The file goes exactly into `prefix` under `filename`, or "filename 2" when that's taken. */
-  async upload(destinationId: string, prefix: string, filename: string, data: ArrayBuffer): Promise<AppUpload> {
+  /**
+   * The file goes exactly into `prefix` under `filename`, or "filename 2"
+   * when that's taken. A custom uploader takes no `prefix` (null): its
+   * server names the file, and the upload's `url` is the link.
+   */
+  async upload(destinationId: string, prefix: string | null, filename: string, data: ArrayBuffer): Promise<AppUpload> {
     const reply = await this.request<{ upload: AppUpload }>('POST', 'uploads', {
-      query: { destinationId, prefix: prefix || '/', filename, short: 0 },
+      query: { destinationId, prefix: prefix === null ? undefined : prefix || '/', filename, short: 0 },
       body: new Uint8Array(data),
       timeoutMs: 0,
     });
@@ -174,6 +190,11 @@ export class AppClient {
 
   async deleteObject(destinationId: string, key: string): Promise<void> {
     await this.request('DELETE', `destinations/${encodeURIComponent(destinationId)}/objects`, { query: { key } });
+  }
+
+  /** Deletes an upload from its history entry: a custom uploader's file through its deletion link. */
+  async deleteUpload(uploadId: string): Promise<void> {
+    await this.request('DELETE', `uploads/${encodeURIComponent(uploadId)}`);
   }
 
   async temporaryLink(destinationId: string, key: string, expiresIn: number): Promise<string> {

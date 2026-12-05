@@ -139,16 +139,23 @@ function isAttachmentPath(path: string): boolean {
 
 // MARK: Remote links
 
-/** How links to one destination are recognized: its public base URL. */
+/** How links to one destination are recognized: its public base URL, or exact links. */
 export interface LinkMatcher {
   id: string;
-  /** Normalized, with exactly one trailing "/". */
+  /** Normalized, with exactly one trailing "/"; "" when only `links` count. */
   base: string;
+  /** Exact URLs (a custom uploader's, which have no base) and the key each stands for. */
+  links?: Map<string, string>;
 }
 
 export function linkMatcher(id: string, publicBaseURL: string): LinkMatcher | null {
   if (!publicBaseURL.trim()) return null;
   return { id, base: normalizeBaseURL(publicBaseURL).replace(/\/+$/, '') + '/' };
+}
+
+/** Recognizes exactly these URLs, nothing under them. */
+export function exactLinkMatcher(id: string, links: { url: string; key: string }[]): LinkMatcher {
+  return { id, base: '', links: new Map(links.map((link) => [link.url.trim(), link.key])) };
 }
 
 export interface RemoteLink extends TextRange {
@@ -166,6 +173,11 @@ export interface RemoteLink extends TextRange {
 export function matchRemoteURL(url: string, matchers: LinkMatcher[]): { destinationId: string; key: string } | null {
   const clean = url.trim().replace(/^<|>$/g, '');
   for (const matcher of matchers) {
+    if (matcher.links) {
+      const key = matcher.links.get(clean);
+      if (key) return { destinationId: matcher.id, key };
+      continue;
+    }
     if (clean.length <= matcher.base.length) continue;
     if (clean.slice(0, matcher.base.length).toLowerCase() !== matcher.base.toLowerCase()) continue;
     const path = clean.slice(matcher.base.length).replace(/[?#].*$/, '');

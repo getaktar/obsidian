@@ -20,6 +20,7 @@ export interface UploadOptions {
  */
 export interface Storage {
   readonly kind: 's3' | 'app';
+  /** The file's link. A custom uploader's link is only known for a key just uploaded through this storage. */
   publicURL(key: string): string;
   testConnection(): Promise<ConnectionResult>;
   /**
