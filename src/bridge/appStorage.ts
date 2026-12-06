@@ -32,7 +32,9 @@ function folderOf(key: string): { folder: string; name: string } {
  * uploads in its history. The app never replaces a file, so `upload` may
  * come back with "name 2" instead of the key asked for. A custom uploader
  * (kind `http`) only takes uploads: its server names the file and gives
- * back the link, which `publicURL` then returns for that key. That key is
+ * back the link, which `publicURL` then returns for that key. A destination
+ * whose links aren't its public base URL + the key (pCloud, Nextcloud share
+ * links, a folder without a public URL) is used the same way. That key is
  * the upload's ID and name (see `uploadedLinkKey`), and the link is handed
  * to `onUploaded` to be remembered.
  */
@@ -59,8 +61,8 @@ export class AppStorage implements Storage {
   }
 
   async testConnection(): Promise<ConnectionResult> {
-    // A custom uploader can't be listed; the app knowing it is all there is to check without uploading.
-    if (!this.isUploader) await call(() => this.client.listObjects(this.destination.id, ''));
+    // A custom uploader (or SCP) can't be listed; the app knowing it is all there is to check without uploading.
+    if (capabilitiesOf(this.destination).list) await call(() => this.client.listObjects(this.destination.id, ''));
     return { bucketReachable: true, writable: true, publicLink: null };
   }
 

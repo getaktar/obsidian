@@ -2,9 +2,9 @@ import { Platform } from 'obsidian';
 
 import { t } from '../core/i18n.ts';
 import { DEFAULT_KEY_TEMPLATE } from '../core/objectKey.ts';
-import { PROVIDER_PRESETS, type DestinationConfig, type ProviderPreset } from '../core/types.ts';
+import { normalizeAppCapabilities, PROVIDER_PRESETS, type DestinationConfig, type ProviderPreset } from '../core/types.ts';
 import type AktarPlugin from '../main.ts';
-import { AppClient, AppError, appDestinationKind, DEFAULT_PORT, nodeHttp, type AppDestination } from './appClient.ts';
+import { AppClient, AppError, appDestinationKind, appDestinationProvider, DEFAULT_PORT, nodeHttp, type AppDestination } from './appClient.ts';
 import { AppStorage } from './appStorage.ts';
 
 const TOKEN_SECRET = 'aktar-app-token';
@@ -178,12 +178,26 @@ export class AppBridge {
       const id = app.id.toUpperCase();
       // Kept only when it isn't S3, so an S3 destination's settings stay as they were.
       const kind = appDestinationKind(app) === 's3' ? undefined : appDestinationKind(app);
+      const appProvider = appDestinationProvider(app);
+      const appCapabilities = normalizeAppCapabilities(app.capabilities, appDestinationKind(app)) ?? undefined;
       const existing = settings.destinations.find((d) => d.id.toUpperCase() === id);
       if (existing) {
-        if (existing.name !== app.name || existing.bucket !== app.bucket || existing.publicBaseURL !== app.publicBaseURL || !existing.fromApp || existing.kind !== kind) {
+        if (
+          existing.name !== app.name ||
+          existing.bucket !== app.bucket ||
+          existing.publicBaseURL !== app.publicBaseURL ||
+          !existing.fromApp ||
+          existing.kind !== kind ||
+          existing.appProvider !== appProvider ||
+          JSON.stringify(existing.appCapabilities) !== JSON.stringify(appCapabilities)
+        ) {
           Object.assign(existing, { name: app.name, bucket: app.bucket, publicBaseURL: app.publicBaseURL, fromApp: true });
           if (kind) existing.kind = kind;
           else delete existing.kind;
+          if (appProvider) existing.appProvider = appProvider;
+          else delete existing.appProvider;
+          if (appCapabilities) existing.appCapabilities = appCapabilities;
+          else delete existing.appCapabilities;
           changed = true;
         }
         continue;
@@ -201,6 +215,8 @@ export class AppBridge {
         forcePathStyle: false,
         fromApp: true,
         ...(kind ? { kind } : {}),
+        ...(appProvider ? { appProvider } : {}),
+        ...(appCapabilities ? { appCapabilities } : {}),
       };
       settings.destinations.push(destination);
       changed = true;
@@ -222,8 +238,9 @@ export class AppBridge {
     if (!this.client || !this.knows(destination.id)) return null;
     const app = this.state.kind === 'connected' ? this.state.destinations.find((d) => d.id.toUpperCase() === destination.id.toUpperCase()) : undefined;
     const kind = app ? appDestinationKind(app) : destination.kind;
+    const appCapabilities = app ? (normalizeAppCapabilities(app.capabilities, appDestinationKind(app)) ?? undefined) : destination.appCapabilities;
     // A custom uploader's links are remembered under the plugin's own ID for the destination.
-    return new AppStorage({ ...destination, id: app?.id ?? destination.id, kind: kind === 's3' ? undefined : kind }, this.client, (link) =>
+    return new AppStorage({ ...destination, id: app?.id ?? destination.id, kind: kind === 's3' ? undefined : kind, appCapabilities }, this.client, (link) =>
       this.plugin.rememberUpload({ ...link, destinationId: destination.id }),
     );
   }

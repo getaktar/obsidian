@@ -80,7 +80,7 @@ export function addRemoteFileItems(plugin: AktarPlugin, menu: Menu, file: Remote
     );
   }
   if (!capabilities.keys) {
-    // A custom uploader's file: deleted through the app, which keeps the server's deletion link.
+    // A custom uploader's file (or one whose link came back from the app): deleted through the app, which keeps the server's deletion link.
     if (!canDeleteUploaded(plugin.uploadedLink(file.destinationId, file.key), plugin.bridge.knows(destination.id))) return;
     menu.addItem((item) =>
       item
@@ -92,6 +92,8 @@ export function addRemoteFileItems(plugin: AktarPlugin, menu: Menu, file: Remote
     );
     return;
   }
+  // An SCP server that runs no commands can't delete.
+  if (!capabilities.delete) return;
   menu.addItem((item) =>
     item
       .setSection('aktar-danger')
@@ -121,6 +123,7 @@ export async function confirmDelete(plugin: AktarPlugin, file: RemoteFile, onDel
   const upload = capabilitiesOf(destination).keys ? null : plugin.uploadedLink(file.destinationId, file.key);
   // A custom uploader's file can only be deleted through the upload it's remembered with.
   if (!capabilitiesOf(destination).keys && !upload) return;
+  if (!upload && !capabilitiesOf(destination).delete) return;
   new ConfirmModal(plugin.app, {
     title: upload ? t('Delete from {0}?', destination.name) : t('Delete from the bucket?'),
     body,

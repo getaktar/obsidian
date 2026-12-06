@@ -3,7 +3,7 @@ import { normalizePath, Notice, Platform } from 'obsidian';
 
 import { backupDue, backupFolder, backupKey, excludedFromBackup, expiredBackups, storesWithoutCompression } from '../core/backupPlan.ts';
 import { t } from '../core/i18n.ts';
-import { capabilitiesOf, errorMessage } from '../core/types.ts';
+import { capabilitiesOf, destinationTypeName, errorMessage, type DestinationConfig } from '../core/types.ts';
 import type AktarPlugin from '../main.ts';
 import { formatBytes } from '../ui/format.ts';
 
@@ -25,6 +25,15 @@ export interface BackupResult {
  * settings folder), on a schedule, from the devices it's turned on for,
  * keeping the newest few. One way only, so there's nothing to conflict.
  */
+/** Backups need files Aktar can name, list and link by their key; says why a destination can't keep them. */
+function noBackupsThere(destination: DestinationConfig): void {
+  if (capabilitiesOf(destination).list) return;
+  if ((destination.kind ?? 's3') === 'http') {
+    throw new Error(t('“{0}” is a custom uploader, so backups can’t be kept there. Make another destination the default.', destination.name));
+  }
+  throw new Error(t('Backups can’t be kept in “{0}” ({1}). Make another destination the default.', destination.name, destinationTypeName(destination)));
+}
+
 export class VaultBackup {
   private readonly plugin: AktarPlugin;
   private running = false;
@@ -94,7 +103,7 @@ export class VaultBackup {
     if (this.running) throw new Error(t('A backup is already running.'));
     const destination = this.plugin.defaultDestination;
     if (!destination) throw new Error(t('Add a destination first.'));
-    if (!capabilitiesOf(destination).keys) throw new Error(t('“{0}” is a custom uploader, so backups can’t be kept there. Make another destination the default.', destination.name));
+    noBackupsThere(destination);
     this.running = true;
     try {
       const storage = this.plugin.storage(destination);
@@ -122,7 +131,7 @@ export class VaultBackup {
   async latestLink(): Promise<string | null> {
     const destination = this.plugin.defaultDestination;
     if (!destination) return null;
-    if (!capabilitiesOf(destination).keys) throw new Error(t('“{0}” is a custom uploader, so backups can’t be kept there. Make another destination the default.', destination.name));
+    noBackupsThere(destination);
     if (!capabilitiesOf(destination).temporaryLinks) throw new Error(t('Only an S3 destination can make a link that stops working, and “{0}” isn’t one.', destination.name));
     const storage = this.plugin.storage(destination);
     const keys = (await storage.listAll(backupFolder(this.plugin.app.vault.getName()))).map((o) => o.key).sort();

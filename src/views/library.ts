@@ -4,7 +4,7 @@ import { fileKind, isImageFilename } from '../core/contentType.ts';
 import { plural, t } from '../core/i18n.ts';
 import { remoteMarkup } from '../core/links.ts';
 import { templatePrefix } from '../core/objectKey.ts';
-import { capabilitiesOf, errorMessage, objectName, type BucketObject, type DestinationConfig } from '../core/types.ts';
+import { capabilitiesOf, destinationTypeName, errorMessage, objectName, type BucketObject, type DestinationConfig } from '../core/types.ts';
 import { addRemoteFileItems, type RemoteFile } from '../features/remoteActions.ts';
 import { usageId, type RemoteFileUsage } from '../features/usage.ts';
 import type AktarPlugin from '../main.ts';
@@ -256,8 +256,12 @@ export class LibraryView extends ItemView {
         this.render();
       });
     }
-    if (!capabilitiesOf(destination).keys) {
-      this.body.createDiv({ cls: 'aktar-empty', text: t('“{0}” is a custom uploader, so its files can’t be listed here.', destination.name) });
+    if (!capabilitiesOf(destination).list) {
+      const text =
+        (destination.kind ?? 's3') === 'http'
+          ? t('“{0}” is a custom uploader, so its files can’t be listed here.', destination.name)
+          : t('Aktar can’t list the files of “{0}” ({1}), so they can’t be shown here.', destination.name, destinationTypeName(destination));
+      this.body.createDiv({ cls: 'aktar-empty', text });
       return;
     }
     const crumbs = header.createDiv({ cls: 'aktar-crumbs' });

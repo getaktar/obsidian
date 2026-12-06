@@ -100,8 +100,8 @@ export async function uploadFile(request: UploadRequest): Promise<UploadOutcome>
     : generateObjectKey(template, filename, { ...options, sha256: template.includes('{sha256}') ? originalHash : undefined });
   const done = (key: string, reused: boolean): UploadOutcome => ({ key, url: client.publicURL(key), filename, byteSize: data.byteLength, reused, locationRemoved });
 
-  // A custom uploader's server names the file, so there's nothing to look up or reuse: it's sent.
-  if (request.stable && capabilitiesOf(destination).keys) {
+  // A custom uploader's server names the file, so there's nothing to look up or reuse: it's sent. SCP can't look.
+  if (request.stable && capabilitiesOf(destination).list) {
     const existing = await client.objectInfo(firstKey);
     // A key made from the file's contents is the same file; a {filename} key may be another one.
     const contentAddressed = /\{(short|sha256)\}/.test(template);

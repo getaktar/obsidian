@@ -2,7 +2,7 @@ import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils.js';
 
-import type { DestinationKind } from '../core/types.ts';
+import { DESTINATION_KINDS, type DestinationKind } from '../core/types.ts';
 
 /**
  * The Aktar app's local API on this computer (Mac 0.18.0 / Windows 0.11.0
@@ -33,19 +33,34 @@ export interface AppStatus {
 export interface AppDestination {
   id: string;
   name: string;
-  /** "s3", "webdav", "sftp" or "http" (a custom uploader); older apps leave it out, which means S3. */
+  /**
+   * "s3", "webdav", "sftp", "http" (a custom uploader), and from Mac 0.28.0
+   * / desktop 0.22.0 "ftp", "scp", "github", "immich", "pcloud" and "local"
+   * (a folder); older apps leave it out, which means S3.
+   */
   kind?: string;
+  /** The preset: "nextcloud" for a WebDAV kind, "ftps" for an FTP one... */
   provider: string;
   providerName: string;
   bucket: string;
   publicBaseURL: string;
   isDefault: boolean;
+  /** A custom uploader set up from the app's list ("imgur"); null otherwise. */
+  uploadProvider?: string | null;
+  /** What it can do (Mac 0.28.0 / desktop 0.22.0); see `normalizeAppCapabilities`. */
+  capabilities?: unknown;
 }
 
 /** The destination's kind; an unknown one is taken as the most limited, a custom uploader. */
 export function appDestinationKind(destination: Pick<AppDestination, 'kind'>): DestinationKind {
   const kind = destination.kind ?? 's3';
-  return kind === 's3' || kind === 'webdav' || kind === 'sftp' ? kind : 'http';
+  return (DESTINATION_KINDS as readonly string[]).includes(kind) ? (kind as DestinationKind) : 'http';
+}
+
+/** The preset or custom uploader's provider that names a destination that isn't S3 better than its kind does. */
+export function appDestinationProvider(destination: Pick<AppDestination, 'kind' | 'provider' | 'uploadProvider'>): string | undefined {
+  if (appDestinationKind(destination) === 's3') return undefined;
+  return destination.uploadProvider || destination.provider || undefined;
 }
 
 export interface AppUpload {

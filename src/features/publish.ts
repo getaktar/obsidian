@@ -120,8 +120,8 @@ async function clean(plugin: AktarPlugin, root: HTMLElement, signed: boolean): P
 export async function publishNote(plugin: AktarPlugin, note: TFile, mode: 'permanent' | 'temporary'): Promise<string> {
   const destination = plugin.defaultDestination;
   if (!destination) throw new Error(t('Add a destination first.'));
-  if (!capabilitiesOf(destination).keys) throw new Error(t('“{0}” is a custom uploader, so notes can’t be published to it.', destination.name));
-  if (!capabilitiesOf(destination).temporaryLinks) throw new Error(t('Publishing needs an S3 destination, and “{0}” isn’t one.', destination.name));
+  if (!capabilitiesOf(destination).keys && (destination.kind ?? 's3') === 'http') throw new Error(t('“{0}” is a custom uploader, so notes can’t be published to it.', destination.name));
+  if (!capabilitiesOf(destination).keys || !capabilitiesOf(destination).temporaryLinks) throw new Error(t('Publishing needs an S3 destination, and “{0}” isn’t one.', destination.name));
   const storage = publishingStorage(plugin, destination);
   if (!storage) throw new Error(t('Publishing needs this device’s keys for “{0}”. Add them in Settings > Aktar.', destination.name));
   const signed = mode === 'temporary' || Boolean(destination.private);

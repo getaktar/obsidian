@@ -344,6 +344,9 @@ export const TR: Record<string, string> = {
 
   // Custom uploaders (through the Aktar app)
   'Custom Uploader': 'Özel Yükleyici',
+  'Folder': 'Klasör',
+  "Aktar can’t list the files of “{0}” ({1}), so they can’t be shown here.": "Aktar “{0}” ({1}) hedefinin dosyalarını listeleyemiyor, bu yüzden burada gösterilemezler.",
+  "Backups can’t be kept in “{0}” ({1}). Make another destination the default.": "Yedekler “{0}” ({1}) hedefinde tutulamaz. Başka bir hedefi varsayılan yap.",
   "“{0}” is a custom uploader, so its files can’t be listed here.": "“{0}” bir özel yükleyici, bu yüzden dosyaları burada listelenemez.",
   "“{0}” is a custom uploader, so notes can’t be published to it.": "“{0}” bir özel yükleyici, bu yüzden notlar ona yayınlanamaz.",
   "Publishing needs an S3 destination, and “{0}” isn’t one.": "Yayınlamak için bir S3 hedefi gerekir, “{0}” S3 değil.",

@@ -3,7 +3,7 @@ import { createServer, request as httpRequest, type IncomingMessage } from 'node
 import { after, before, test } from 'node:test';
 
 import { AppClient, AppError, appDestinationKind, helloProof } from '../src/bridge/appClient.ts';
-import { capabilitiesOf, destinationTypeName, type DestinationConfig } from '../src/core/types.ts';
+import { capabilitiesOf, destinationTypeName, normalizeAppCapabilities, type DestinationConfig } from '../src/core/types.ts';
 import type { Storage } from '../src/storage.ts';
 import { uploadFile } from '../src/upload/uploader.ts';
 import { backupDue, backupKey, expiredBackups, excludedFromBackup, isBackupKey, storesWithoutCompression } from '../src/core/backupPlan.ts';
@@ -208,11 +208,33 @@ test('an app destination’s kind and what it can do', () => {
   assert.equal(appDestinationKind({}), 's3', 'older apps leave the kind out');
   assert.equal(appDestinationKind({ kind: 'sftp' }), 'sftp');
   assert.equal(appDestinationKind({ kind: 'something new' }), 'http');
-  assert.deepEqual(capabilitiesOf({}), { keys: true, temporaryLinks: true });
-  assert.deepEqual(capabilitiesOf({ kind: 'webdav' }), { keys: true, temporaryLinks: false });
-  assert.deepEqual(capabilitiesOf({ kind: 'http' }), { keys: false, temporaryLinks: false });
+  assert.equal(appDestinationKind({ kind: 'pcloud' }), 'pcloud');
+  assert.deepEqual(capabilitiesOf({}), { keys: true, list: true, temporaryLinks: true, delete: true });
+  assert.deepEqual(capabilitiesOf({ kind: 'webdav' }), { keys: true, list: true, temporaryLinks: false, delete: true });
+  assert.deepEqual(capabilitiesOf({ kind: 'http' }), { keys: false, list: false, temporaryLinks: false, delete: true });
+  // SCP names files by key but can't list them; pCloud's links aren't the public base URL + the key.
+  assert.deepEqual(capabilitiesOf({ kind: 'scp' }), { keys: true, list: false, temporaryLinks: false, delete: true });
+  assert.equal(capabilitiesOf({ kind: 'pcloud' }).keys, false);
+  // What the app says wins over the kind: a Nextcloud with share links, an SCP server without commands.
+  const nextcloud = normalizeAppCapabilities({ keys: true, list: true, keyLinks: false, temporaryLinks: false }, 'webdav');
+  assert.ok(nextcloud);
+  assert.deepEqual(capabilitiesOf({ kind: 'webdav', appCapabilities: nextcloud }), { keys: false, list: false, temporaryLinks: false, delete: true });
+  const scp = normalizeAppCapabilities({ delete: false, list: 'yes' }, 'scp');
+  assert.deepEqual(scp && capabilitiesOf({ kind: 'scp', appCapabilities: scp }), { keys: true, list: false, temporaryLinks: false, delete: false });
+  assert.equal(normalizeAppCapabilities(undefined, 's3'), null, 'older apps send none');
   assert.equal(destinationTypeName({ kind: 'http', preset: 'customS3' }), 'Custom Uploader');
   assert.equal(destinationTypeName({ preset: 'cloudflareR2' }), 'Cloudflare R2');
+  assert.deepEqual(
+    [
+      destinationTypeName({ kind: 'webdav', preset: 'customS3', appProvider: 'nextcloud' }),
+      destinationTypeName({ kind: 'ftp', preset: 'customS3', appProvider: 'ftps' }),
+      destinationTypeName({ kind: 'ftp', preset: 'customS3', appProvider: 'ftp' }),
+      destinationTypeName({ kind: 'http', preset: 'customS3', appProvider: 'imgur' }),
+      destinationTypeName({ kind: 'local', preset: 'customS3', appProvider: 'localFolder' }),
+      destinationTypeName({ kind: 'github', preset: 'customS3' }),
+    ],
+    ['Nextcloud', 'FTPS', 'FTP', 'Imgur', 'Folder', 'GitHub'],
+  );
 });
 
 test('uploading to a custom uploader looks nothing up and writes the server’s link', async () => {

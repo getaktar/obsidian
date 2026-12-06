@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.2.6
+
+### Added
+
+- **More destinations through the Aktar app** (Mac 0.28.0 / Windows and Linux 0.22.0): FTP and FTPS, SCP, Nextcloud, GitHub, Immich, pCloud, a folder on the computer and Imgur work for pasting, dropping and moving files, and settings name them as such.
+- **What a destination can do comes from the app:** newer apps say it for each destination (temporary links, listing, deleting, whether a key makes the link), and the plugin offers only that. Older apps don't, and the kind decides as before; a kind the plugin doesn't know is treated like a custom uploader.
+
+### Changed
+
+- A destination whose links aren't its public base URL plus the file's key (pCloud, Nextcloud share links, a folder without a public URL, Immich) is used like a custom uploader: the link the app gives back goes into the note and is remembered, never built from the key.
+- SCP destinations aren't listed (the bucket view says so, backups aren't kept there, uploads don't look for the file first), and one that runs no commands doesn't offer Delete from bucket.
+
 ## 0.2.5
 
 ### Added
