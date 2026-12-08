@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer, request as httpRequest, type IncomingMessage } from 'node:http';
 import { after, before, test } from 'node:test';
 
-import { AppClient, AppError, appDestinationKind, helloProof } from '../src/bridge/appClient.ts';
+import { AppClient, AppError, appDestinationKind, helloProof, tokenId } from '../src/bridge/appClient.ts';
 import { capabilitiesOf, destinationTypeName, normalizeAppCapabilities, type DestinationConfig } from '../src/core/types.ts';
 import type { Storage } from '../src/storage.ts';
 import { uploadFile } from '../src/upload/uploader.ts';
@@ -115,7 +115,9 @@ before(async () => {
   server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
     if (url.pathname === '/v1/hello') {
-      res.end(JSON.stringify({ app: 'Aktar', proof: helloProof(TOKEN, url.searchParams.get('nonce') ?? '') }));
+      // Like an app with a token per client: without the token's id (`client`), it proves itself with its Default token.
+      const proofToken = url.searchParams.get('client') === tokenId(TOKEN) ? TOKEN : 'de'.repeat(32);
+      res.end(JSON.stringify({ app: 'Aktar', proof: helloProof(proofToken, url.searchParams.get('nonce') ?? '') }));
       return;
     }
     if (req.headers.authorization !== `Bearer ${TOKEN}`) {
@@ -202,6 +204,11 @@ test('a custom uploader gets no folder, and its link comes from the server', asy
   assert.equal(upload.deletable, false);
   await client.deleteUpload('U1');
   await assert.rejects(client.deleteUpload('U2'), (error: unknown) => error instanceof AppError && error.status === 409 && /no deletion link/.test(error.message));
+});
+
+test('a token’s id is the first 16 hex characters of its SHA-256', () => {
+  assert.equal(tokenId('abc'), 'ba7816bf8f01cfea');
+  assert.match(tokenId(TOKEN), /^[0-9a-f]{16}$/);
 });
 
 test('an app destination’s kind and what it can do', () => {

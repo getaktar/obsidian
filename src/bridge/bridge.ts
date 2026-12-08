@@ -101,7 +101,7 @@ export class AppBridge {
     try {
       const context = JSON.parse(String(launchContext)) as { aktar?: { port?: number; token?: string } };
       const token = context.aktar?.token;
-      if (typeof token !== 'string' || !/^[0-9a-f]{32,128}$/i.test(token)) return;
+      if (typeof token !== 'string' || !/^(?:[0-9a-f]{32,128}|akt_[A-Za-z0-9_-]{43})$/i.test(token)) return;
       await this.save(token, context.aktar?.port ?? DEFAULT_PORT);
     } catch {
       // Not a pairing answer.

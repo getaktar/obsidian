@@ -114,7 +114,7 @@ export class AktarSettingTab extends PluginSettingTab {
             text.setPlaceholder(t('Token'));
             const save = async () => {
               const token = text.getValue().trim();
-              if (!/^[0-9a-f]{32,128}$/i.test(token)) {
+              if (!/^(?:[0-9a-f]{32,128}|akt_[A-Za-z0-9_-]{43})$/i.test(token)) {
                 new Notice(t('That doesn’t look like an Aktar token.'));
                 return;
               }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- **A token of its own:** newer Aktar apps can give each plugin its own token, which can be revoked without touching the others. The plugin now takes those tokens (`akt_...`) and names its token by its id when it checks that the app is Aktar, so an app with several tokens proves itself with this one. Older apps ignore the id and work as before.
+
 ## 0.2.6
 
 ### Added

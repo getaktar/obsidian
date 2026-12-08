@@ -121,6 +121,16 @@ export function nodeHttp(): NodeHttp | null {
   }
 }
 
+/**
+ * The id the app knows a token by: the first 16 lowercase hex characters of
+ * SHA-256 over the token's UTF-8 bytes. Sent as `client=` in /v1/hello, so an
+ * app with a token per client proves itself with this one; older apps
+ * ignore it and answer with their only token.
+ */
+export function tokenId(token: string): string {
+  return bytesToHex(sha256(utf8ToBytes(token))).slice(0, 16);
+}
+
 /** The proof the app has to give: HMAC-SHA256 of the nonce, keyed with the token. */
 export function helloProof(token: string, nonce: string): string {
   return bytesToHex(hmac(sha256, utf8ToBytes(token), utf8ToBytes(`${HELLO_PREFIX}${nonce}`)));
@@ -162,7 +172,7 @@ export class AppClient {
     const nonce = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
     let reply: { app?: unknown; proof?: unknown };
     try {
-      reply = await this.request('GET', 'hello', { query: { nonce }, anonymous: true });
+      reply = await this.request('GET', 'hello', { query: { nonce, client: tokenId(this.connection.token) }, anonymous: true });
     } catch (error) {
       if (error instanceof AppError && error.kind !== 'notRunning' && error.status !== undefined) {
         throw new AppError('unverified', 'This Aktar is too old to connect. Update to Aktar for Mac 0.18.0 or Windows 0.11.0 or later.', error.status);
