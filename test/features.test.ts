@@ -7,6 +7,8 @@ import { capabilitiesOf, destinationTypeName, normalizeAppCapabilities, type Des
 import type { Storage } from '../src/storage.ts';
 import { uploadFile } from '../src/upload/uploader.ts';
 import { backupDue, backupKey, expiredBackups, excludedFromBackup, isBackupKey, storesWithoutCompression } from '../src/core/backupPlan.ts';
+import { CacheIndex } from '../src/editor/cacheIndex.ts';
+import { LinkIndex, type ResolvedLinks } from '../src/features/linkIndex.ts';
 import { pageHTML } from '../src/features/publishTemplate.ts';
 import { outputType, renamed, targetSize, wantsProcessing } from '../src/upload/imageProcessing.ts';
 import { afterFailure, RETRY_DELAYS_MS } from '../src/upload/retryPolicy.ts';
@@ -49,6 +51,66 @@ test('what goes into a backup', () => {
   assert.equal(excludedFromBackup('Notes/a.md', '.obsidian'), false);
   assert.equal(storesWithoutCompression('a/b.JPG'), true);
   assert.equal(storesWithoutCompression('a/b.md'), false);
+});
+
+// MARK: Kept files
+
+test('the cache adds up sizes as it goes and drops what was used longest ago', () => {
+  const index = new CacheIndex([
+    { id: 'a', size: 10, usedAt: 3 },
+    { id: 'b', size: 20, usedAt: 1 },
+    { id: 'c', size: 30, usedAt: 2 },
+  ]);
+  assert.deepEqual([index.bytes, index.count], [60, 3]);
+  assert.deepEqual(index.excess(60), []);
+  assert.deepEqual(index.excess(59), ['b']);
+  assert.deepEqual(index.excess(35), ['b', 'c']);
+  index.set({ id: 'a', size: 15, usedAt: 4 });
+  assert.equal(index.bytes, 65, 'a replaced file counts once');
+  index.remove('b');
+  index.remove('missing');
+  assert.deepEqual([index.bytes, index.count], [45, 2]);
+  index.clear();
+  assert.deepEqual([index.bytes, index.count], [0, 0]);
+});
+
+test('a last use is written down at most once a day', () => {
+  const day = 24 * 3600 * 1000;
+  const index = new CacheIndex([{ id: 'a', size: 1, usedAt: day }, { id: 'b', size: 1, usedAt: day + 1 }]);
+  assert.equal(index.touched('a', day + 1000), null);
+  assert.equal(index.touched('missing', 9 * day), null);
+  assert.deepEqual(index.touched('a', 2 * day), { id: 'a', size: 1, usedAt: 2 * day });
+  assert.equal(index.touched('a', 2 * day + 1), null);
+  assert.deepEqual(index.excess(1), ['b'], 'the use counts for what goes first');
+});
+
+// MARK: Which notes link a file
+
+test('links are turned around once for a batch, and again when they are old', () => {
+  let reads = 0;
+  let now = 5_000;
+  let links: ResolvedLinks = { 'b.md': { 'x.png': 1, 'y.png': 2 }, 'a.md': { 'x.png': 1, 'gone.png': 0 }, 'board.canvas': { 'y.png': 1 } };
+  const index = new LinkIndex(
+    () => {
+      reads++;
+      return links;
+    },
+    () => now,
+  );
+  assert.deepEqual(index.linkingTo('x.png'), ['b.md', 'a.md']);
+  assert.deepEqual(index.linkingTo('y.png'), ['b.md', 'board.canvas']);
+  assert.deepEqual(index.linkingTo('gone.png'), []);
+  assert.deepEqual(index.linkingTo('constructor'), []);
+  assert.equal(reads, 1);
+  links = { 'a.md': { 'x.png': 1 } };
+  now += 999;
+  assert.equal(index.linkingTo('x.png').length, 2);
+  now += 1;
+  assert.deepEqual(index.linkingTo('x.png'), ['a.md']);
+  assert.equal(reads, 2);
+  now -= 10_000;
+  index.linkingTo('x.png');
+  assert.equal(reads, 3, 'a clock set back does not freeze it');
 });
 
 // MARK: Image processing

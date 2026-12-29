@@ -4,6 +4,7 @@ import { t } from '../core/i18n.ts';
 import { applyReplacements, findLocalReferences, remoteMarkup } from '../core/links.ts';
 import { errorMessage } from '../core/types.ts';
 import type AktarPlugin from '../main.ts';
+import { LinkIndex } from './linkIndex.ts';
 
 /**
  * Moving files that are already in the vault into the bucket: upload,
@@ -45,21 +46,25 @@ export function isAttachment(file: TFile): boolean {
   return !DOCUMENT_EXTENSIONS.has(file.extension.toLowerCase());
 }
 
+const linkIndexes = new WeakMap<AktarPlugin, LinkIndex>();
+
+function linkingSources(plugin: AktarPlugin, file: TFile): string[] {
+  let index = linkIndexes.get(plugin);
+  if (!index) {
+    index = new LinkIndex(() => plugin.app.metadataCache.resolvedLinks);
+    linkIndexes.set(plugin, index);
+  }
+  return index.linkingTo(file.path);
+}
+
 /** Notes that link to `file`, from Obsidian's link index. */
 export function notesLinkingTo(plugin: AktarPlugin, file: TFile): TFile[] {
   const notes: TFile[] = [];
-  for (const [source, targets] of Object.entries(plugin.app.metadataCache.resolvedLinks)) {
-    if (!targets[file.path]) continue;
+  for (const source of linkingSources(plugin, file)) {
     const note = plugin.app.vault.getFileByPath(source);
     if (note && note.extension === 'md') notes.push(note);
   }
   return notes;
-}
-
-function linkingSources(plugin: AktarPlugin, file: TFile): string[] {
-  return Object.entries(plugin.app.metadataCache.resolvedLinks)
-    .filter(([, targets]) => Boolean(targets[file.path]))
-    .map(([source]) => source);
 }
 
 function resolve(plugin: AktarPlugin, linkpath: string, notePath: string): TFile | null {

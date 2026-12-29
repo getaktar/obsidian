@@ -17,7 +17,8 @@ const MAX_PARALLEL_FETCHES = 3;
  * preview, hover previews and the library alike:
  *
  * - Images already kept on this device are shown from there (offline too);
- *   others are fetched once in the background and kept.
+ *   others are fetched once in the background and kept, except in the
+ *   library.
  * - A private destination's files go through short-lived signed URLs. The
  *   note keeps the plain link, so the signature never ends up in it.
  * - Audio and video embedded with `![](url)` get a player instead of a
@@ -167,7 +168,8 @@ export class RemoteMediaRenderer {
     let url = original;
     if (destination?.private) url = (await this.sign(hit.destinationId, hit.key)) ?? original;
     apply(url);
-    if (caching && navigator.onLine) this.enqueueFetch(id, url, hit.key);
+    // The library shows whole folders: a kept copy is used there, but only pictures in notes are worth keeping.
+    if (caching && navigator.onLine && !element.closest('.aktar-library')) this.enqueueFetch(id, url, hit.key);
   }
 
   private async fromCache(id: string): Promise<string | null> {
