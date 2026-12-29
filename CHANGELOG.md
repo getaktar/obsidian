@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.8
+
+### Changed
+
+- **Faster in large vaults:** looking up which notes link to a file, for the library and for moving files, goes through the vault once for a whole batch instead of once per file.
+- **Files kept on this device:** opening a note with many pictures no longer reads and rewrites the kept files just to note when they were used. Pictures shown only in the library aren't kept anymore, so the space goes to the ones in your notes. Files kept by earlier versions stay.
+
 ## 0.2.7
 
 ### Added
