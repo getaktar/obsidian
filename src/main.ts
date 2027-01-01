@@ -1,5 +1,6 @@
 import { getLanguage, MarkdownView, Notice, Platform, Plugin, requestUrl, TFile, type Editor } from 'obsidian';
 
+import { keyGroup, nameGroup, Turns } from './core/batch.ts';
 import { plural, setLanguage, t } from './core/i18n.ts';
 import { findPlaceholder, linkMatcher, type LinkMatcher } from './core/links.ts';
 import type { VaultContext } from './core/objectKey.ts';
@@ -19,7 +20,7 @@ import { processImage } from './upload/imageProcessing.ts';
 import { resolveContentType } from './core/contentType.ts';
 import { formatBytes } from './ui/format.ts';
 import { AppBridge } from './bridge/bridge.ts';
-import { S3Client, type HttpClient } from './s3/client.ts';
+import { PARTS_AT_ONCE, S3Client, type HttpClient } from './s3/client.ts';
 import type { Storage } from './storage.ts';
 import { DEFAULT_SETTINGS, normalizeSettings, type AktarSettings } from './settings.ts';
 import { CredentialStore } from './store/credentials.ts';
@@ -29,6 +30,9 @@ import { UploadQueue } from './upload/queue.ts';
 import { RESUME_EVERY_MS } from './upload/retryPolicy.ts';
 import { uploadFile, type UploadOutcome } from './upload/uploader.ts';
 import { LIBRARY_VIEW, LibraryView } from './views/library.ts';
+
+/** Fewer on a phone or tablet, where each part's copy weighs more. */
+const partsAtOnce = (): number => (Platform.isMobile ? 2 : PARTS_AT_ONCE);
 
 /** Obsidian's requestUrl as the S3 client's HTTP call: not bound by CORS, the same on desktop and mobile. */
 const obsidianHttp: HttpClient = async (request) => {
@@ -54,6 +58,7 @@ export default class AktarPlugin extends Plugin {
   queue!: UploadQueue;
   renderer!: RemoteMediaRenderer;
   usage!: UsageIndex;
+  private readonly turns = new Turns();
   bridge!: AppBridge;
   backup!: VaultBackup;
   settingsTab!: AktarSettingTab;
@@ -161,7 +166,7 @@ export default class AktarPlugin extends Plugin {
     const viaApp = this.bridge.storageFor(destination);
     if (viaApp) return viaApp;
     const credentials = this.credentials.get(destination.id);
-    if (credentials) return new S3Client(destination, credentials, obsidianHttp);
+    if (credentials) return new S3Client(destination, credentials, obsidianHttp, partsAtOnce());
     if (destination.fromApp && this.bridge.configured) {
       throw new StorageError({ kind: 'network', message: t('Aktar isn’t running, or its local API is off.') });
     }
@@ -171,11 +176,11 @@ export default class AktarPlugin extends Plugin {
   /** Straight to the bucket with this device's keys, or null without them. */
   directStorage(destination: DestinationConfig): S3Client | null {
     const credentials = this.credentials.get(destination.id);
-    return credentials ? new S3Client(destination, credentials, obsidianHttp) : null;
+    return credentials ? new S3Client(destination, credentials, obsidianHttp, partsAtOnce()) : null;
   }
 
   clientWith(destination: DestinationConfig, credentials: StorageCredentials): S3Client {
-    return new S3Client(destination, credentials, obsidianHttp);
+    return new S3Client(destination, credentials, obsidianHttp, partsAtOnce());
   }
 
   /** Files can go to this destination from this device, now or once the app is running. */
@@ -250,14 +255,22 @@ export default class AktarPlugin extends Plugin {
   }): Promise<UploadOutcome> {
     const settings = this.settings;
     const processing = { format: settings.imageFormat, maxEdge: settings.imageMaxEdge, quality: settings.imageQuality };
-    return uploadFile({
-      ...request,
-      template: this.templateFor(request.destination),
-      vault: this.vaultContext(request.notePath),
-      removeLocation: settings.removeLocation,
-      // Through the app, its own image settings for the destination apply instead.
-      processImage: request.client.kind === 's3' ? (data, filename) => processImage(data, filename, resolveContentType(filename), processing) : undefined,
-    });
+    const template = this.templateFor(request.destination);
+    const vault = this.vaultContext(request.notePath);
+    const date = request.date ?? new Date();
+    // Several files go up at once; those that may end up under the same name wait for each other.
+    const group = request.client.kind === 'app' ? nameGroup(request.filename) : keyGroup(template, request.filename, { date, vault });
+    return this.turns.take(group === null ? [] : [`${request.destination.id} ${group}`], () =>
+      uploadFile({
+        ...request,
+        date,
+        template,
+        vault,
+        removeLocation: settings.removeLocation,
+        // Through the app, its own image settings for the destination apply instead.
+        processImage: request.client.kind === 's3' ? (data, filename) => processImage(data, filename, resolveContentType(filename), processing) : undefined,
+      }),
+    );
   }
 
   /**

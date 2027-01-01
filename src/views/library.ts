@@ -1,5 +1,6 @@
 import { ItemView, MarkdownView, Menu, Notice, setIcon, type WorkspaceLeaf } from 'obsidian';
 
+import { runLimited } from '../core/batch.ts';
 import { fileKind, isImageFilename } from '../core/contentType.ts';
 import { plural, t } from '../core/i18n.ts';
 import { remoteMarkup } from '../core/links.ts';
@@ -12,6 +13,7 @@ import { ConfirmModal } from '../ui/confirmModal.ts';
 import { formatBytes, formatDate } from '../ui/format.ts';
 
 export const LIBRARY_VIEW = 'aktar-library';
+const DELETES_AT_ONCE = 6;
 
 type Tab = 'vault' | 'bucket' | 'queue';
 
@@ -372,14 +374,13 @@ export class LibraryView extends ItemView {
           danger: true,
           onConfirm: async () => {
             let deleted = 0;
-            for (const object of unused) {
-              try {
+            try {
+              await runLimited(unused, DELETES_AT_ONCE, async (object) => {
                 await client.delete(object.key);
                 deleted++;
-              } catch (error) {
-                new Notice(errorMessage(error));
-                break;
-              }
+              });
+            } catch (error) {
+              new Notice(errorMessage(error));
             }
             new Notice(plural(deleted, 'Deleted {0} file.', 'Deleted {0} files.'));
             this.render();

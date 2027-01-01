@@ -1,67 +1,64 @@
-import { TFile } from 'obsidian';
+import { TFile, type TAbstractFile } from 'obsidian';
 
-import { findRemoteLinks } from '../core/links.ts';
+import { NoteLinkCache, usageId, type RemoteFileUsage } from '../core/remoteUsage.ts';
 import type AktarPlugin from '../main.ts';
 
-export interface RemoteFileUsage {
-  destinationId: string;
-  key: string;
-  url: string;
-  /** Paths of the notes that link it. */
-  notes: Set<string>;
-  embedded: boolean;
-}
-
-export const usageId = (destinationId: string, key: string) => `${destinationId}/${key}`;
+export { usageId, type RemoteFileUsage };
 
 /**
- * Which bucket files the vault's notes point to, and from where. Built by
- * reading every note (cached reads, so it's quick after the first time) and
- * kept until a note changes.
+ * Which bucket files the vault's notes point to, and from where. Every note
+ * is read the first time (cached reads); after that only the ones that
+ * changed. Kept until a note changes.
  */
 export class UsageIndex {
   private readonly plugin: AktarPlugin;
+  private readonly links = new NoteLinkCache();
   private cache: Map<string, RemoteFileUsage> | null = null;
   private building: Promise<Map<string, RemoteFileUsage>> | null = null;
 
   constructor(plugin: AktarPlugin) {
     this.plugin = plugin;
-    const invalidate = (file: unknown) => {
-      if (file instanceof TFile && file.extension === 'md') this.invalidate();
+    const changed = (file: TAbstractFile, oldPath?: unknown) => {
+      if (!(file instanceof TFile) || file.extension !== 'md') return;
+      this.links.forget(file.path);
+      if (typeof oldPath === 'string') this.links.forget(oldPath);
+      this.drop();
     };
-    plugin.registerEvent(plugin.app.vault.on('modify', invalidate));
-    plugin.registerEvent(plugin.app.vault.on('delete', invalidate));
-    plugin.registerEvent(plugin.app.vault.on('rename', invalidate));
+    plugin.registerEvent(plugin.app.vault.on('create', changed));
+    plugin.registerEvent(plugin.app.vault.on('modify', changed));
+    plugin.registerEvent(plugin.app.vault.on('delete', changed));
+    plugin.registerEvent(plugin.app.vault.on('rename', changed));
   }
 
+  /** Reads every note again: the destinations changed, or files are about to be deleted because no note links them. */
   invalidate(): void {
+    this.links.forget();
+    this.drop();
+  }
+
+  private drop(): void {
     this.cache = null;
+    // One that's being put together may already have passed the change.
+    this.building = null;
   }
 
   async get(): Promise<Map<string, RemoteFileUsage>> {
     if (this.cache) return this.cache;
     if (!this.building) {
-      this.building = this.build().finally(() => (this.building = null));
+      const { vault } = this.plugin.app;
+      const building = this.links.usage(vault.getMarkdownFiles(), this.plugin.matchers(), (note) => vault.cachedRead(note));
+      this.building = building;
+      void building.then(
+        (usage) => {
+          if (this.building !== building) return;
+          this.cache = usage;
+          this.building = null;
+        },
+        () => {
+          if (this.building === building) this.building = null;
+        },
+      );
     }
     return this.building;
-  }
-
-  private async build(): Promise<Map<string, RemoteFileUsage>> {
-    const matchers = this.plugin.matchers();
-    const usage = new Map<string, RemoteFileUsage>();
-    if (matchers.length > 0) {
-      for (const note of this.plugin.app.vault.getMarkdownFiles()) {
-        const text = await this.plugin.app.vault.cachedRead(note);
-        for (const link of findRemoteLinks(text, matchers, { includeCode: true })) {
-          const id = usageId(link.destinationId, link.key);
-          const entry = usage.get(id) ?? { destinationId: link.destinationId, key: link.key, url: link.url, notes: new Set<string>(), embedded: false };
-          entry.notes.add(note.path);
-          entry.embedded ||= link.embed;
-          usage.set(id, entry);
-        }
-      }
-    }
-    this.cache = usage;
-    return usage;
   }
 }

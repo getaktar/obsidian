@@ -1,5 +1,6 @@
 import { normalizePath, Platform, TFile } from 'obsidian';
 
+import { FILES_AT_ONCE, runLimited } from '../core/batch.ts';
 import { t } from '../core/i18n.ts';
 import { applyReplacements, findLocalReferences, remoteMarkup } from '../core/links.ts';
 import { errorMessage } from '../core/types.ts';
@@ -118,14 +119,6 @@ export interface MoveRecord {
   url: string;
 }
 
-async function runLimited<T>(items: T[], limit: number, work: (item: T) => Promise<void>, signal?: AbortSignal): Promise<void> {
-  let next = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (next < items.length && !signal?.aborted) await work(items[next++]);
-  });
-  await Promise.all(workers);
-}
-
 export async function executeMove(
   plugin: AktarPlugin,
   plan: MovePlan,
@@ -141,7 +134,7 @@ export async function executeMove(
 
   await runLimited(
     plan.files,
-    3,
+    FILES_AT_ONCE,
     async (file) => {
       options.onProgress?.(done, plan.files.length, file.name);
       try {
@@ -157,7 +150,7 @@ export async function executeMove(
       done++;
       options.onProgress?.(done, plan.files.length, file.name);
     },
-    options.signal,
+    () => options.signal?.aborted === true,
   );
   if (uploaded.size === 0) return result;
 

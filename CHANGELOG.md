@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- **Large files are faster:** three parts of a file go up at the same time (two on phones and tablets). When one fails for good, nothing new starts and the upload is given up only after the parts on their way are done.
+- **Publishing a note** sends three of its files at once.
+- **Delete all unused** deletes six files at once. If one can't be deleted, nothing new starts and the message says how many are gone.
+- **Large vaults:** after an edit only the changed note is read again to see which files are used, not the whole vault. Before unused files are deleted, every note is still read again.
+- Files with the same name moved or pasted together no longer risk getting the same name in the bucket.
+
 ## 0.2.8
 
 ### Changed

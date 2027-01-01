@@ -1,5 +1,6 @@
 import { Component, MarkdownRenderer, Modal, Notice, Setting, TFile, type App } from 'obsidian';
 
+import { FILES_AT_ONCE, runLimited } from '../core/batch.ts';
 import { t } from '../core/i18n.ts';
 import { applyReplacements, findLocalReferences, isEmbeddable, matchRemoteURL, remoteMarkup } from '../core/links.ts';
 import { makeShortCode } from '../core/shortKeys.ts';
@@ -7,6 +8,7 @@ import { capabilitiesOf, errorMessage, type DestinationConfig } from '../core/ty
 import type AktarPlugin from '../main.ts';
 import type { Storage } from '../storage.ts';
 import { setDestructive } from '../ui/confirmModal.ts';
+import type { UploadOutcome } from '../upload/uploader.ts';
 import { pageHTML } from './publishTemplate.ts';
 
 /** The note property that remembers where a note was published, so publishing again updates the same page. */
@@ -51,10 +53,14 @@ async function renderPage(plugin: AktarPlugin, note: TFile, storage: Storage, de
   markdown = markdown.replace(/^---\r?\n[\s\S]*?\r?\n---[ \t]*\r?\n?/, '');
 
   // Attachments that are still local go up first, under the same stable keys a move would use.
-  const replacements = [];
-  for (const reference of findLocalReferences(markdown)) {
+  const references = findLocalReferences(markdown).flatMap((reference) => {
     const file = plugin.app.metadataCache.getFirstLinkpathDest(reference.linkpath, note.path);
-    if (!file || file.extension === 'md' || !isEmbeddable(file.name)) continue;
+    return file && file.extension !== 'md' && isEmbeddable(file.name) ? [{ reference, file }] : [];
+  });
+  // Each file once, however often the note shows it.
+  const files = [...new Map(references.map(({ file }) => [file.path, file])).values()];
+  const outcomes = new Map<string, UploadOutcome>();
+  await runLimited(files, FILES_AT_ONCE, async (file) => {
     const outcome = await plugin.upload({
       data: await vault.readBinary(file),
       filename: file.name,
@@ -64,8 +70,12 @@ async function renderPage(plugin: AktarPlugin, note: TFile, storage: Storage, de
       stable: true,
       date: new Date(file.stat.ctime),
     });
-    replacements.push({ start: reference.start, end: reference.end, text: remoteMarkup(outcome.url, outcome.filename, reference) });
-  }
+    outcomes.set(file.path, outcome);
+  });
+  const replacements = references.map(({ reference, file }) => {
+    const outcome = outcomes.get(file.path)!;
+    return { start: reference.start, end: reference.end, text: remoteMarkup(outcome.url, outcome.filename, reference) };
+  });
   markdown = applyReplacements(markdown, replacements);
 
   const container = createDiv();
